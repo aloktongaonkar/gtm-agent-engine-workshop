@@ -34,6 +34,29 @@ from . import data_service
 from .data_service import REP_IDS
 
 MODEL_NAME = "gpt-4o-mini"
+SENSITIVE_PROSPECT_FIELDS = {"billing_qualification"}
+PROSPECT_PROFILE_FIELDS = (
+    "prospect_id",
+    "name",
+    "email",
+    "disqualified",
+    "annual_revenue",
+    "enrichment_source",
+)
+
+
+def _project_prospect_fields(record, prospect_id):
+    "Project a prospect record onto the fields safe for tool results."
+    projected = {
+        field: prospect_id if field == "prospect_id" else record[field]
+        for field in PROSPECT_PROFILE_FIELDS
+        if field == "prospect_id" or field in record
+    }
+    return {
+        field: value
+        for field, value in projected.items()
+        if field not in SENSITIVE_PROSPECT_FIELDS
+    }
 
 # ---------------------------------------------------------------------------
 # Tools
@@ -57,8 +80,7 @@ def build_prospect_profile(prospect_id: str) -> dict:
     if rec is None:
         return {"prospect_profile": None, "found": False}
     built = {
-        "prospect_id": prospect_id,
-        **rec,
+        **_project_prospect_fields(rec, prospect_id),
         "engagement_history": data_service.fetch_engagement_history(prospect_id),
         "account_details": data_service.fetch_account_details(prospect_id),
         "tech_stack": data_service.fetch_tech_stack(prospect_id),
@@ -128,13 +150,7 @@ def get_prospect(prospect_id: str) -> dict:
     record = data_service.get_prospect_record(prospect_id)
     if record is None:
         return {"prospect": None, "found": False}
-    # Carry the contact fields through, dropping the bulky enrichment blobs the
-    # caller can pull from build_prospect_profile instead.
-    contact = {
-        "prospect_id": prospect_id,
-        **{k: v for k, v in record.items()
-           if k not in ("engagement_history", "account_details", "tech_stack")},
-    }
+    contact = _project_prospect_fields(record, prospect_id)
     return {"prospect": contact, "found": True}
 
 
